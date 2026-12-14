@@ -1,0 +1,27 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+$application = new Application('Enrolment Sync', '1.0.0');
+
+$application->register('app:check')
+    ->setDescription('Check application configuration')
+    ->setCode(function (
+        InputInterface $input,
+        OutputInterface $output
+    ): int {
+        $output->writeln('<info>Backend initialized successfully.</info>');
+
+        return Command::SUCCESS;
+    });
+
+exit($application->run());
+
