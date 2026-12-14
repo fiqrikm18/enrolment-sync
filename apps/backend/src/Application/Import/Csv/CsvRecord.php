@@ -13,6 +13,7 @@ final readonly class CsvRecord
         public int $rowNumber,
         public ?array $values,
         public int $actualColumns,
+        public int $expectedColumns,
     ) {
     }
 }
