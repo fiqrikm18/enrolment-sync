@@ -31,6 +31,7 @@ AI tooling was used are in [AI_USAGE.md](AI_USAGE.md).
 | `database/migrations` | Phinx migrations for `enrolments`, `import_batches`, `import_rows`. |
 | `sample/enrolments_sample.csv` | Sample export with a few deliberately broken rows. |
 | `docs/CONVENTIONS.md` | Code style, commit and testing conventions. |
+| `docs/postman` | Postman collection and local environment for the API. |
 
 ## Setup
 
@@ -64,6 +65,22 @@ php bin/sync serve
 
 The development server listens on `APP_HOST:APP_PORT` (127.0.0.1:8080 by default) and serves the
 JSON API described under [API](#api).
+
+### Postman collection
+
+`docs/postman/enrolment-sync.postman_collection.json` covers every endpoint. Import it with
+**Import > File**, together with the matching environment
+`docs/postman/enrolment-sync-local.postman_environment.json`.
+
+The collection holds a `base_url` variable (http://127.0.0.1:8080 by default) and a `batch_id`
+variable. **Upload and preview** stores the new batch id in `batch_id`, so the batch summary, the
+row pages and the apply request follow the same batch without any editing. The upload sends
+`sample/enrolments_sample.csv`, relative to the repository root; on Postman Cloud, pick a file of
+your own instead.
+
+Every request carries saved examples with the real response bodies. The upload, the batch summary,
+the row page and the apply request also carry test scripts that check the status code and the
+shape of the response.
 
 ## Running the UI
 
