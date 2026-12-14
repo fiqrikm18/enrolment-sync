@@ -12,6 +12,7 @@ $dotenv->safeLoad();
 $config = [
     'app' => require __DIR__ . '/app.php',
     'database' => require __DIR__ . '/database.php',
+    'logging' => require __DIR__ . '/logging.php',
 ];
 
 date_default_timezone_set($config['app']['timezone']);

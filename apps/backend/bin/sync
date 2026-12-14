@@ -4,6 +4,7 @@
 declare(strict_types=1);
 
 use App\Delivery\Console\Command\ServeCommand;
+use App\Infrastructure\Logging\LoggerFactory;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -13,6 +14,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 $config = require dirname(__DIR__) . '/config/bootstrap.php';
 
+$logger = LoggerFactory::create($config);
 
 $application = new Application($config['app']['name'], $config['app']['version']);
 
@@ -27,6 +29,6 @@ $application->register('app:check')
         return Command::SUCCESS;
     });
 
-$application->addCommand(new ServeCommand());
+$application->addCommand(new ServeCommand($logger));
 
 exit($application->run());

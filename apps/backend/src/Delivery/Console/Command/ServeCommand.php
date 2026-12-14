@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Delivery\Console\Command;
 
-use RuntimeException;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -17,6 +17,12 @@ use Symfony\Component\Process\Process;
 )]
 final class ServeCommand extends Command
 {
+    public function __construct(
+        private readonly LoggerInterface $logger,
+    ) {
+        parent::__construct();
+    }
+
     protected function execute(
         InputInterface $input,
         OutputInterface $output,
@@ -24,29 +30,25 @@ final class ServeCommand extends Command
         $projectRoot = dirname(__DIR__, 4);
         $config = require $projectRoot . '/config/bootstrap.php';
 
-        $host = $config['app']['host'] ?? null;
-        $port = $config['app']['port'] ?? null;
+        $host = $config['app']['host'];
+        $port = $config['app']['port'];
 
-        if (
-            !is_string($host)
-            || $host === ''
-            || !is_int($port)
-            || $port < 1
-            || $port > 65535
-        ) {
-            throw new RuntimeException('Invalid development server configuration.');
-        }
+        $address = sprintf('%s:%d', $host, $port);
+
+        $this->logger->info('Development server starting', [
+            'host' => $host,
+            'port' => $port,
+        ]);
 
         $output->writeln(sprintf(
-            '<info>Starting server at http://%s:%d</info>',
-            $host,
-            $port,
+            '<info>Starting server at http://%s</info>',
+            $address,
         ));
 
         $process = new Process([
             PHP_BINARY,
             '-S',
-            sprintf('%s:%d', $host, $port),
+            $address,
             '-t',
             $projectRoot . '/public',
             $projectRoot . '/public/index.php',
@@ -55,11 +57,35 @@ final class ServeCommand extends Command
         $process->setTimeout(null);
 
         $process->run(
-            static function (string $type, string $buffer) use ($output): void {
+            function (string $type, string $buffer) use ($output): void {
                 $output->write($buffer);
+
+                $message = trim($buffer);
+
+                if ($message === '') {
+                    return;
+                }
+
+                if ($type === Process::ERR) {
+                    $this->logger->error('PHP development server', [
+                        'output' => $message,
+                    ]);
+
+                    return;
+                }
+
+                $this->logger->info('PHP development server', [
+                    'output' => $message,
+                ]);
             }
         );
 
-        return $process->getExitCode() ?? Command::FAILURE;
+        $exitCode = $process->getExitCode() ?? Command::FAILURE;
+
+        $this->logger->info('Development server stopped', [
+            'exit_code' => $exitCode,
+        ]);
+
+        return $exitCode;
     }
 }
