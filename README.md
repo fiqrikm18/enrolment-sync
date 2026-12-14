@@ -1,7 +1,7 @@
 # Enrolment Sync
 
-Backend for importing enrolment exports from CSV. The same import core is driven by two entry
-points: the HTTP API and the CLI.
+Backend for importing enrolment exports from CSV. One import core, two entry points: an HTTP API
+and a CLI.
 
 The API flow is **upload → preview → apply**:
 
@@ -12,160 +12,72 @@ The API flow is **upload → preview → apply**:
 
 Preview never modifies `enrolments`. Only an explicit apply does.
 
-The CLI flow is **import**, with an optional `--dry-run` that reports without writing. The CLI
-uses its own reason codes, listed in the [CLI](#cli) section.
+The CLI flow is **import**, with an optional `--dry-run` that reports without writing. The CLI uses
+its own reason codes, listed in the [CLI](#cli) section.
 
 - Backend: `apps/backend` (PHP 8.4, Slim 4, PostgreSQL 16)
+- Frontend: `apps/webui` (React 19, Vite 8, TypeScript)
 - Sample export: `sample/enrolments_sample.csv`
+
+The design decisions behind the behaviour are in [DECISIONS.md](DECISIONS.md), and the notes on how
+AI tooling was used are in [AI_USAGE.md](AI_USAGE.md).
+
+## Repository layout
+
+| Path | What it holds |
+| --- | --- |
+| `apps/backend` | PHP API, import core, console commands, PHPUnit tests. |
+| `apps/webui` | React frontend. |
+| `database/migrations` | Phinx migrations for `enrolments`, `import_batches`, `import_rows`. |
+| `sample/enrolments_sample.csv` | Sample export with a few deliberately broken rows. |
+| `docs/CONVENTIONS.md` | Code style, commit and testing conventions. |
 
 ## Setup
 
+Requirements: PHP 8.4 with `pdo_pgsql`, Composer, PostgreSQL 16, and Bun (or Node) for the
+frontend.
+
 ```bash
+# 1. Database
 docker compose up -d db
+
+# 2. Backend
 cd apps/backend
 composer install
 cp .env.example .env
-php bin/sync create-schema
+php bin/sync create-schema      # creates the database if needed, then runs every migration
+
+# 3. Frontend
+cd ../webui
+bun install
 ```
 
-`create-schema` creates the database if it does not exist and applies every migration.
+`create-schema` is safe to run repeatedly: it creates the database only when it is missing and
+then applies the migrations that have not run yet.
 
-Run the tests (they use throwaway PostgreSQL schemas, so the migrated database is not touched):
+## Running the API
 
 ```bash
 cd apps/backend
-vendor/bin/phpunit
+php bin/sync serve
 ```
 
-## How rows are classified in the API
+The development server listens on `APP_HOST:APP_PORT` (127.0.0.1:8080 by default) and serves the
+JSON API described under [API](#api).
 
-Every row in the file gets exactly one action and one reason code.
+## Running the UI
 
-| Action | Reason | Meaning |
-| --- | --- | --- |
-| `create` | `new` | No stored enrolment with this key. |
-| `update` | `source_newer` | The file is newer and at least one field differs. |
-| `update` | `source_newer_only` | The file is newer and only `source_updated_at` differs. |
-| `unchanged` | `same_data` | The file matches the stored row, including `source_updated_at`. |
-| `skip` | `stale_source` | The stored row is newer; the file never overwrites newer data. |
-| `conflict` | `same_source_timestamp` | Same `source_updated_at`, different data. |
-| `skip` | `invalid_row` | The row failed validation; errors are reported per field. |
-| `skip` | `duplicate_in_file` | A later row repeats a key already present in the file. |
-| `conflict` | `duplicate_key_in_file` | The same key appears more than once with different data. |
-| `delete` | `missing_from_file` | The key exists in the database but not in the file. |
-
-The import key is the normalised `(email, course_code, starts_at)` triple, which is enforced by a
-unique index on `enrolments`.
-
-## Normalisation
-
-- **Email**: trimmed and lower-cased; it identifies a person and is stored normalised.
-- **Names**: control characters are removed and whitespace is collapsed to single spaces; case is
-  preserved. `first_name` is required, `last_name` is optional.
-- **Timestamps**: parsed as ISO 8601 (with or without an offset) and converted to UTC. All stored
-  timestamps are UTC.
-- **Course code**: trimmed. **Role**: `student`, `assistant` or `teacher`. **Status**: `active` or
-  `suspended`.
-
-## API
-
-All endpoints live under `/api/v1` and return JSON. Errors use
-`{"error": "...", "message": "..."}`.
-
-### `POST /api/v1/imports` — upload and preview
-
-`multipart/form-data` with a single `file` part. Responds `201` with the batch summary.
-
-```json
-{
-  "id": 1,
-  "filename": "enrolments.csv",
-  "checksum": "5f2c…",
-  "status": "previewed",
-  "counts": {
-    "create": 35,
-    "update": 0,
-    "unchanged": 0,
-    "skip": 1,
-    "conflict": 0,
-    "delete": 0
-  },
-  "applied": {"created": 0, "updated": 0, "deleted": 0},
-  "deletions_skipped": false,
-  "error_message": null,
-  "created_at": "2026-12-14T09:00:00Z",
-  "applied_at": null
-}
+```bash
+cd apps/webui
+bun run dev
 ```
 
-### `GET /api/v1/imports/{id}` — batch summary
+Vite prints the local URL (http://localhost:5173 by default). `bun run build` type-checks and
+builds the production bundle into `dist/`, `bun run lint` runs Oxlint, and `bun run preview` serves
+the built bundle.
 
-`200` with the same shape as above, `404` when the batch does not exist.
-
-### `GET /api/v1/imports/{id}/rows` — row details
-
-Query parameters:
-
-| Parameter | Default | Notes |
-| --- | --- | --- |
-| `limit` | `50` | 1–200. |
-| `offset` | `0` | Any non-negative integer. |
-| `action` | – | One of `create`, `update`, `unchanged`, `skip`, `conflict`, `delete`. |
-| `reason` | – | A reason code; unknown values return an empty page. |
-
-```json
-{
-  "batch_id": 1,
-  "total": 36,
-  "limit": 50,
-  "offset": 0,
-  "rows": [
-    {
-      "row": 6,
-      "action": "skip",
-      "reason": "invalid_row",
-      "key": {
-        "email": "john@example.com@example.com",
-        "course_code": "MATH200",
-        "starts_at": "2026-03-27T09:00:00Z"
-      },
-      "before": null,
-      "after": null,
-      "changed_fields": [],
-      "errors": [
-        {"field": "email", "message": "email must be a valid email address."}
-      ]
-    }
-  ]
-}
-```
-
-Rows are always paginated, so the response size stays bounded regardless of file size.
-
-### `POST /api/v1/imports/{id}/apply` — apply the preview
-
-Valid rows are applied; invalid and conflicting rows are skipped and reported in the preview.
-Responds `200`:
-
-```json
-{
-  "batch_id": 1,
-  "status": "applied",
-  "applied": {"created": 35, "updated": 0, "deleted": 0},
-  "applied_at": "2026-12-14T09:05:00Z"
-}
-```
-
-### Status codes
-
-| Code | When |
-| --- | --- |
-| `201` | Preview created. |
-| `200` | Batch summary, row page, apply result. |
-| `404` | Unknown batch. |
-| `409` | Batch already applied, or not in the `previewed` state. |
-| `413` | Upload larger than `IMPORT_MAX_FILE_SIZE`. |
-| `422` | Missing upload, unreadable file, invalid CSV, invalid query parameters. |
+The frontend is the stock Vite + React scaffold: the import flow is currently driven from the CLI
+and the API, and the UI is not wired to the backend yet.
 
 ## CLI
 
@@ -217,12 +129,47 @@ never deletes: rows that are missing from the file are left alone.
 Both commands exit `0` on success and `1` when the file is unreadable, the file is invalid, or the
 database cannot be reached.
 
+Other commands: `php bin/sync db:migrate`, `db:rollback`, `db:status`, `db:create`, `serve`,
+`list`.
+
+## Tests
+
+```bash
+cd apps/backend
+vendor/bin/phpunit
+```
+
+The suite has unit tests (validation, classification, console commands) and integration tests that
+run against PostgreSQL in a throwaway schema, so the migrated database is not touched. The
+integration tests need the database from the setup section to exist and to be reachable with the
+credentials in `.env`.
+
+What the suite pins down:
+
+| Behaviour | Test |
+| --- | --- |
+| The exact JSON dry-run shape and the fixed vocabulary | `tests/Unit/ImportCommandTest.php`, `tests/Unit/CliImportContractTest.php` |
+| Validation reasons and their precedence | `tests/Unit/EnrolmentRowNormalizerTest.php`, `tests/Unit/CliImportServiceTest.php` |
+| Duplicate, stale and role-conflict rules in a file | `tests/Unit/CliImportServiceTest.php` |
+| A dry run writes nothing | `tests/Integration/CliImportServiceTest.php` |
+| Importing the same file twice changes nothing | `tests/Integration/CliImportServiceTest.php` |
+| Newer rows update, older rows are skipped | `tests/Integration/CliImportServiceTest.php` |
+| `create-schema` creates a database and applies every migration | `tests/Integration/PhinxSchemaCreatorTest.php` |
+| The API preview, pagination and apply | `tests/Feature/ImportEndpointsTest.php` |
+
 ## Configuration
+
+The backend reads `.env` from `apps/backend` (see `apps/backend/.env.example`).
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `APP_NAME`, `APP_VERSION`, `APP_ENV`, `APP_DEBUG` | – | Application metadata. |
+| `APP_HOST`, `APP_PORT` | `127.0.0.1`, `8080` | Address the development server binds to. |
+| `APP_TIMEZONE` | `Pacific/Auckland` | Process timezone. Every stored timestamp is UTC. |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `127.0.0.1`, `5432`, `sync`, `sync`, – | PostgreSQL connection. |
 | `IMPORT_MAX_FILE_SIZE` | `134217728` (128 MiB) | Largest accepted upload. |
 | `IMPORT_BATCH_SIZE` | `500` | Rows staged per database round trip (clamped to 1–2000). |
+| `LOG_LEVEL`, `LOG_PATH`, `LOG_MAX_FILES` | `debug`, `storage/logs`, `14` | File logging. |
 
 The PHP SAPI limits must be at least as large as the configured maximum:
 
@@ -231,18 +178,150 @@ upload_max_filesize = 128M
 post_max_size = 128M
 ```
 
+## How rows are classified in the API
+
+Every row in the file gets exactly one action and one reason code.
+
+| Action | Reason | Meaning |
+| --- | --- | --- |
+| `create` | `new` | No stored enrolment with this key. |
+| `update` | `source_newer` | The file is newer and at least one field differs. |
+| `update` | `source_newer_only` | The file is newer and only `source_updated_at` differs. |
+| `unchanged` | `same_data` | The file matches the stored row, including `source_updated_at`. |
+| `skip` | `stale_source` | The stored row is newer; the file never overwrites newer data. |
+| `conflict` | `same_source_timestamp` | Same `source_updated_at`, different data. |
+| `skip` | `invalid_row` | The row failed validation; errors are reported per field. |
+| `skip` | `duplicate_in_file` | A later row repeats a key already present in the file. |
+| `conflict` | `duplicate_key_in_file` | The same key appears more than once with different data. |
+| `delete` | `missing_from_file` | The key exists in the database but not in the file. |
+
+The import key is the normalised `(email, course_code, starts_at)` triple, which is enforced by a
+unique index on `enrolments`.
+
+## Normalisation
+
+- **Email**: trimmed and lower-cased; it identifies a person and is stored normalised.
+- **Names**: control characters are removed and whitespace is collapsed to single spaces; case is
+  preserved. `first_name` is required, `last_name` is optional.
+- **Timestamps**: parsed as ISO 8601 (with or without an offset) and converted to UTC. All stored
+  timestamps are UTC.
+- **Course code**: trimmed. **Role**: `student`, `assistant` or `teacher`. **Status**: `active` or
+  `suspended`.
+
+## API
+
+All endpoints live under `/api/v1` and return JSON. Errors use
+`{"error": "...", "message": "..."}`.
+
+### `POST /api/v1/imports`: upload and preview
+
+`multipart/form-data` with a single `file` part. Responds `201` with the batch summary.
+
+```json
+{
+  "id": 1,
+  "filename": "enrolments.csv",
+  "checksum": "5f2c…",
+  "status": "previewed",
+  "counts": {
+    "create": 35,
+    "update": 0,
+    "unchanged": 0,
+    "skip": 1,
+    "conflict": 0,
+    "delete": 0
+  },
+  "applied": {"created": 0, "updated": 0, "deleted": 0},
+  "deletions_skipped": false,
+  "error_message": null,
+  "created_at": "2026-12-14T09:00:00Z",
+  "applied_at": null
+}
+```
+
+### `GET /api/v1/imports/{id}`: batch summary
+
+`200` with the same shape as above, `404` when the batch does not exist.
+
+### `GET /api/v1/imports/{id}/rows`: row details
+
+Query parameters:
+
+| Parameter | Default | Notes |
+| --- | --- | --- |
+| `limit` | `50` | 1–200. |
+| `offset` | `0` | Any non-negative integer. |
+| `action` | – | One of `create`, `update`, `unchanged`, `skip`, `conflict`, `delete`. |
+| `reason` | – | A reason code; unknown values return an empty page. |
+
+```json
+{
+  "batch_id": 1,
+  "total": 36,
+  "limit": 50,
+  "offset": 0,
+  "rows": [
+    {
+      "row": 6,
+      "action": "skip",
+      "reason": "invalid_row",
+      "key": {
+        "email": "john@example.com@example.com",
+        "course_code": "MATH200",
+        "starts_at": "2026-03-27T09:00:00Z"
+      },
+      "before": null,
+      "after": null,
+      "changed_fields": [],
+      "errors": [
+        {"field": "email", "message": "email must be a valid email address."}
+      ]
+    }
+  ]
+}
+```
+
+Rows are always paginated, so the response size stays bounded regardless of file size.
+
+### `POST /api/v1/imports/{id}/apply`: apply the preview
+
+Valid rows are applied; invalid and conflicting rows are skipped and reported in the preview.
+Responds `200`:
+
+```json
+{
+  "batch_id": 1,
+  "status": "applied",
+  "applied": {"created": 35, "updated": 0, "deleted": 0},
+  "applied_at": "2026-12-14T09:05:00Z"
+}
+```
+
+### Status codes
+
+| Code | When |
+| --- | --- |
+| `201` | Preview created. |
+| `200` | Batch summary, row page, apply result. |
+| `404` | Unknown batch. |
+| `409` | Batch already applied, or not in the `previewed` state. |
+| `413` | Upload larger than `IMPORT_MAX_FILE_SIZE`. |
+| `422` | Missing upload, unreadable file, invalid CSV, invalid query parameters. |
+
 ## Safety rules
 
-- **The file is the source of truth.** After an apply, the database matches the file.
+- **The file is the source of truth.** After an API apply, the database matches the file.
 - **Newer stored data is never overwritten.** An update only happens when the incoming
   `source_updated_at` is newer than the stored one.
 - **Partial apply.** Valid rows are applied; invalid and conflicting rows are skipped and reported.
 - **Idempotent.** Importing the same file twice produces `unchanged` rows and writes nothing the
   second time.
-- **Deletions are safe.** Rows missing from the file are hard-deleted on apply. A file with zero
-  valid rows never deletes anything (`deletions_skipped` is reported in the batch summary).
-- **Concurrent imports are safe.** Apply runs in one transaction behind a PostgreSQL advisory lock,
-  and the unique key on `(email, course_code, starts_at)` prevents duplicate rows.
+- **Deletions are safe.** Rows missing from the file are hard-deleted on an API apply. A file with
+  zero valid rows never deletes anything (`deletions_skipped` is reported in the batch summary).
+  The CLI never deletes.
+- **Concurrent imports are safe.** An apply runs in one transaction behind a PostgreSQL advisory
+  lock, and the unique key on `(email, course_code, starts_at)` prevents duplicate rows. The CLI
+  import takes the same lock.
 
 ## Performance
 
