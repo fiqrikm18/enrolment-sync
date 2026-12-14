@@ -24,4 +24,3 @@ $application->register('app:check')
     });
 
 exit($application->run());
-
