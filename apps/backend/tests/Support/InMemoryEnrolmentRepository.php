@@ -23,6 +23,27 @@ final class InMemoryEnrolmentRepository implements EnrolmentRepositoryInterface
         return $this->enrolments[$id] ?? null;
     }
 
+    public function findByIdentities(array $identities): array
+    {
+        $found = [];
+
+        foreach ($identities as $identity) {
+            foreach ($this->enrolments as $enrolment) {
+                if (
+                    $enrolment->email === $identity->email
+                    && $enrolment->courseCode === $identity->courseCode
+                    && $enrolment->startsAt->format('Y-m-d H:i:s') === $identity->startsAt->format('Y-m-d H:i:s')
+                ) {
+                    $found[] = $enrolment;
+
+                    break;
+                }
+            }
+        }
+
+        return $found;
+    }
+
     public function findAll(int $limit, int $offset): array
     {
         return array_slice(array_values($this->enrolments), $offset, $limit);

@@ -32,6 +32,38 @@ final readonly class PdoEnrolmentRepository implements EnrolmentRepositoryInterf
         return $row === false ? null : $this->hydrate($row);
     }
 
+    public function findByIdentities(array $identities): array
+    {
+        if ($identities === []) {
+            return [];
+        }
+
+        $tuples = [];
+        $parameters = [];
+
+        foreach ($identities as $identity) {
+            $tuples[] = '(?, ?, ?::timestamp)';
+            $parameters[] = $identity->email;
+            $parameters[] = $identity->courseCode;
+            $parameters[] = $identity->startsAt->format('Y-m-d H:i:s');
+        }
+
+        $statement = $this->pdo->prepare(sprintf(
+            'SELECT * FROM enrolments
+             WHERE (email, course_code, starts_at) IN (VALUES %s)',
+            implode(', ', $tuples),
+        ));
+        $statement->execute($parameters);
+
+        $enrolments = [];
+
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $enrolments[] = $this->hydrate($row);
+        }
+
+        return $enrolments;
+    }
+
     public function findAll(int $limit, int $offset): array
     {
         $statement = $this->pdo->prepare(
