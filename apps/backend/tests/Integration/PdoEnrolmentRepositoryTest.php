@@ -92,7 +92,7 @@ final class PdoEnrolmentRepositoryTest extends PostgresTestCase
         $saved = $this->repository->insert(EnrolmentFactory::make());
 
         $updated = $this->repository->update($saved->withDetails(
-            email: 'USER15@EXAMPLE.COM',
+            email: 'user15@example.com',
             firstName: 'Wiremu',
             lastName: 'Garcia',
             courseCode: 'ENG120',
@@ -109,7 +109,7 @@ final class PdoEnrolmentRepositoryTest extends PostgresTestCase
             $saved->createdAt?->format('Y-m-d H:i:s'),
             $updated->createdAt?->format('Y-m-d H:i:s'),
         );
-        self::assertSame('USER15@EXAMPLE.COM', $updated->email);
+        self::assertSame('user15@example.com', $updated->email);
         self::assertSame('Wiremu', $updated->firstName);
         self::assertSame('Garcia', $updated->lastName);
         self::assertSame('ENG120', $updated->courseCode);

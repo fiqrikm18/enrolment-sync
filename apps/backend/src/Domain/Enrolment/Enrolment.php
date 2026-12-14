@@ -6,6 +6,7 @@ namespace App\Domain\Enrolment;
 
 use App\Domain\Enrolment\Exception\InvalidEnrolmentException;
 use DateTimeImmutable;
+use DateTimeZone;
 
 final readonly class Enrolment
 {
@@ -42,7 +43,18 @@ final readonly class Enrolment
             throw new InvalidEnrolmentException('Enrolment id must be a positive integer.');
         }
 
-        if (!filter_var(trim($email), FILTER_VALIDATE_EMAIL)) {
+        $email = self::normaliseEmail($email);
+        $firstName = self::normaliseName($firstName);
+        $lastName = $lastName === null ? null : self::normaliseName($lastName);
+        $courseCode = trim($courseCode);
+        $notes = $notes === null ? null : trim($notes);
+        $startsAt = $startsAt->setTimezone(new DateTimeZone('UTC'));
+        $endsAt = $endsAt->setTimezone(new DateTimeZone('UTC'));
+        $sourceUpdatedAt = $sourceUpdatedAt->setTimezone(new DateTimeZone('UTC'));
+        $createdAt = $createdAt?->setTimezone(new DateTimeZone('UTC'));
+        $updatedAt = $updatedAt?->setTimezone(new DateTimeZone('UTC'));
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new InvalidEnrolmentException('Enrolment email must be a valid email address.');
         }
 
@@ -114,6 +126,19 @@ final readonly class Enrolment
             createdAt: $createdAt,
             updatedAt: $updatedAt,
         );
+    }
+
+    private static function normaliseEmail(string $email): string
+    {
+        return mb_strtolower(trim($email), 'UTF-8');
+    }
+
+    private static function normaliseName(string $value): string
+    {
+        $value = preg_replace('/[\x00-\x1F\x7F]/u', ' ', $value) ?? $value;
+        $value = preg_replace('/\s+/u', ' ', $value) ?? $value;
+
+        return trim($value);
     }
 
     private static function required(string $value, string $field, int $maxLength): string

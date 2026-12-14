@@ -11,6 +11,7 @@ use App\Domain\Enrolment\EnrolmentStatus;
 use App\Domain\Enrolment\Exception\EnrolmentNotFoundException;
 use App\Domain\Enrolment\Exception\InvalidEnrolmentException;
 use DateTimeImmutable;
+use DateTimeZone;
 use PDO;
 use RuntimeException;
 
@@ -146,15 +147,15 @@ final readonly class PdoEnrolmentRepository implements EnrolmentRepositoryInterf
             lastName: $row['last_name'] === null ? null : (string) $row['last_name'],
             courseCode: (string) $row['course_code'],
             role: EnrolmentRole::from((string) $row['role']),
-            startsAt: new DateTimeImmutable((string) $row['starts_at']),
-            endsAt: new DateTimeImmutable((string) $row['ends_at']),
+            startsAt: new DateTimeImmutable((string) $row['starts_at'], new DateTimeZone('UTC')),
+            endsAt: new DateTimeImmutable((string) $row['ends_at'], new DateTimeZone('UTC')),
             status: EnrolmentStatus::from((string) $row['status']),
-            sourceUpdatedAt: new DateTimeImmutable((string) $row['source_updated_at']),
+            sourceUpdatedAt: new DateTimeImmutable((string) $row['source_updated_at'], new DateTimeZone('UTC')),
             notes: $row['notes'] === null ? null : (string) $row['notes'],
-            createdAt: new DateTimeImmutable((string) $row['created_at']),
+            createdAt: new DateTimeImmutable((string) $row['created_at'], new DateTimeZone('UTC')),
             updatedAt: $row['updated_at'] === null
                 ? null
-                : new DateTimeImmutable((string) $row['updated_at']),
+                : new DateTimeImmutable((string) $row['updated_at'], new DateTimeZone('UTC')),
         );
     }
 }

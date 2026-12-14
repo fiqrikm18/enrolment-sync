@@ -8,6 +8,7 @@ use App\Domain\Enrolment\Enrolment;
 use App\Domain\Enrolment\EnrolmentRole;
 use App\Domain\Enrolment\EnrolmentStatus;
 use DateTimeImmutable;
+use DateTimeZone;
 
 final class EnrolmentFactory
 {
@@ -23,10 +24,10 @@ final class EnrolmentFactory
             'lastName' => 'Nakamura',
             'courseCode' => 'PHY210',
             'role' => EnrolmentRole::Student,
-            'startsAt' => new DateTimeImmutable('2026-03-11 09:00:00'),
-            'endsAt' => new DateTimeImmutable('2026-11-11 17:00:00'),
+            'startsAt' => new DateTimeImmutable('2026-03-11 09:00:00', new DateTimeZone('UTC')),
+            'endsAt' => new DateTimeImmutable('2026-11-11 17:00:00', new DateTimeZone('UTC')),
             'status' => EnrolmentStatus::Active,
-            'sourceUpdatedAt' => new DateTimeImmutable('2026-02-11 08:00:00'),
+            'sourceUpdatedAt' => new DateTimeImmutable('2026-02-11 08:00:00', new DateTimeZone('UTC')),
             'notes' => null,
             'createdAt' => null,
             'updatedAt' => null,

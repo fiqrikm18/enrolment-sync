@@ -92,7 +92,7 @@ final class EnrolmentServiceTest extends TestCase
     {
         $saved = $this->service->create(EnrolmentFactory::make());
         $changes = EnrolmentFactory::make([
-            'email' => 'USER15@EXAMPLE.COM',
+            'email' => 'user15@example.com',
             'firstName' => 'Wiremu',
             'lastName' => 'Garcia',
             'courseCode' => 'ENG120',
@@ -103,8 +103,8 @@ final class EnrolmentServiceTest extends TestCase
         $updated = $this->service->update($saved->id, $changes);
 
         self::assertSame($saved->id, $updated->id);
-        self::assertSame($saved->createdAt, $updated->createdAt);
-        self::assertSame('USER15@EXAMPLE.COM', $updated->email);
+        self::assertEquals($saved->createdAt, $updated->createdAt);
+        self::assertSame('user15@example.com', $updated->email);
         self::assertSame('Wiremu', $updated->firstName);
         self::assertSame(EnrolmentRole::Teacher, $updated->role);
         self::assertEquals($updated, $this->service->get($saved->id));

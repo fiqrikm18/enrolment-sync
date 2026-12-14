@@ -9,6 +9,7 @@ use App\Domain\Enrolment\EnrolmentStatus;
 use App\Domain\Enrolment\Exception\InvalidEnrolmentException;
 use App\Tests\Support\EnrolmentFactory;
 use DateTimeImmutable;
+use DateTimeZone;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -30,26 +31,40 @@ final class EnrolmentTest extends TestCase
         self::assertNull($enrolment->notes);
     }
 
-    public function testAcceptsUppercaseEmailFromSample(): void
+    public function testLowercasesAndTrimsEmail(): void
     {
-        $enrolment = EnrolmentFactory::make(['email' => 'USER15@EXAMPLE.COM']);
+        $enrolment = EnrolmentFactory::make(['email' => '  USER15@Example.COM  ']);
 
-        self::assertSame('USER15@EXAMPLE.COM', $enrolment->email);
+        self::assertSame('user15@example.com', $enrolment->email);
     }
 
     public function testNormalisesWhitespaceAndEmptyOptionalFields(): void
     {
         $enrolment = EnrolmentFactory::make([
-            'email' => '  user11@example.com  ',
-            'firstName' => '  Aroha ',
+            'email' => '  USER11@Example.com ',
+            'firstName' => "  Aroha \t  Mei ",
             'lastName' => '   ',
-            'notes' => '  ',
+            'notes' => '  keep  ',
         ]);
 
         self::assertSame('user11@example.com', $enrolment->email);
-        self::assertSame('Aroha', $enrolment->firstName);
+        self::assertSame('Aroha Mei', $enrolment->firstName);
         self::assertNull($enrolment->lastName);
-        self::assertNull($enrolment->notes);
+        self::assertSame('keep', $enrolment->notes);
+    }
+
+    public function testConvertsTimestampsToUtc(): void
+    {
+        $enrolment = EnrolmentFactory::make([
+            'startsAt' => new DateTimeImmutable('2026-03-11 09:00:00', new DateTimeZone('Asia/Jakarta')),
+            'endsAt' => new DateTimeImmutable('2026-11-11 17:00:00', new DateTimeZone('Asia/Jakarta')),
+            'sourceUpdatedAt' => new DateTimeImmutable('2026-02-11 08:00:00', new DateTimeZone('Asia/Jakarta')),
+        ]);
+
+        self::assertSame('UTC', $enrolment->startsAt->getTimezone()->getName());
+        self::assertSame('2026-03-11 02:00:00', $enrolment->startsAt->format('Y-m-d H:i:s'));
+        self::assertSame('2026-11-11 10:00:00', $enrolment->endsAt->format('Y-m-d H:i:s'));
+        self::assertSame('2026-02-11 01:00:00', $enrolment->sourceUpdatedAt->format('Y-m-d H:i:s'));
     }
 
     #[DataProvider('invalidFields')]
@@ -127,8 +142,8 @@ final class EnrolmentTest extends TestCase
         );
 
         self::assertSame(7, $updated->id);
-        self::assertSame($createdAt, $updated->createdAt);
-        self::assertSame($updatedAt, $updated->updatedAt);
+        self::assertEquals($createdAt, $updated->createdAt);
+        self::assertEquals($updatedAt, $updated->updatedAt);
         self::assertSame('changed@example.com', $updated->email);
         self::assertSame('Mei', $updated->firstName);
         self::assertNull($updated->lastName);
@@ -148,7 +163,7 @@ final class EnrolmentTest extends TestCase
         $persisted = EnrolmentFactory::make()->withIdentity(42, $createdAt, $updatedAt);
 
         self::assertSame(42, $persisted->id);
-        self::assertSame($createdAt, $persisted->createdAt);
-        self::assertSame($updatedAt, $persisted->updatedAt);
+        self::assertEquals($createdAt, $persisted->createdAt);
+        self::assertEquals($updatedAt, $persisted->updatedAt);
     }
 }
