@@ -6,6 +6,12 @@ use Dotenv\Dotenv;
 
 $projectRoot = dirname(__DIR__);
 
+foreach (getenv() as $key => $value) {
+    if (!array_key_exists($key, $_ENV)) {
+        $_ENV[$key] = $value;
+    }
+}
+
 $dotenv = Dotenv::createImmutable($projectRoot);
 $dotenv->safeLoad();
 
