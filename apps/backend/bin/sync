@@ -3,7 +3,12 @@
 
 declare(strict_types=1);
 
+use App\Delivery\Console\Command\CreateMigrationCommand;
+use App\Delivery\Console\Command\MigrateCommand;
+use App\Delivery\Console\Command\MigrationStatusCommand;
+use App\Delivery\Console\Command\RollbackCommand;
 use App\Delivery\Console\Command\ServeCommand;
+use App\Infrastructure\Database\Migration\PhinxRunner;
 use App\Infrastructure\Logging\LoggerFactory;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -15,6 +20,8 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 $config = require dirname(__DIR__) . '/config/bootstrap.php';
 
 $logger = LoggerFactory::create($config);
+
+$phinxRunner = new PhinxRunner(dirname(__DIR__));
 
 $application = new Application($config['app']['name'], $config['app']['version']);
 
@@ -29,6 +36,13 @@ $application->register('app:check')
         return Command::SUCCESS;
     });
 
+// Development Servver
 $application->addCommand(new ServeCommand($logger));
+
+// Migration Command
+$application->addCommand(new MigrateCommand($phinxRunner));
+$application->addCommand(new RollbackCommand($phinxRunner));
+$application->addCommand(new MigrationStatusCommand($phinxRunner));
+$application->addCommand(new CreateMigrationCommand($phinxRunner));
 
 exit($application->run());
