@@ -23,7 +23,8 @@ abstract class PostgresTestCase extends TestCase
     {
         $config = require dirname(__DIR__, 2) . '/config/bootstrap.php';
 
-        $this->pdo = ConnectionFactory::create($config);
+        $connectionFactory = new ConnectionFactory();
+        $this->pdo = $connectionFactory->create($config);
 
         // Random hex makes the identifier safe to interpolate without quoting.
         $this->schema = 'test_' . bin2hex(random_bytes(8));

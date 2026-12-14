@@ -10,7 +10,8 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 $config = require dirname(__DIR__) . '/config/bootstrap.php';
 
-$pdo = ConnectionFactory::create($config);
+$connectionFactory = new ConnectionFactory();
+$pdo = $connectionFactory->create($config);
 $logger = LoggerFactory::create($config);
 
 ApplicationFactory::create($config, $pdo, $logger)->run();

@@ -6,9 +6,9 @@ namespace App\Infrastructure\Database;
 
 use PDO;
 
-final class ConnectionFactory
+final class ConnectionFactory implements ConnectionFactoryInterface
 {
-    public static function create(array $config): PDO
+    public function create(array $config): PDO
     {
         $database = $config['database'];
 
