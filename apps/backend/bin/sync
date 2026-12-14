@@ -10,7 +10,10 @@ use Symfony\Component\Console\Output\OutputInterface;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-$application = new Application('Enrolment Sync', '1.0.0');
+$config = require dirname(__DIR__) . '/config/bootstrap.php';
+
+
+$application = new Application($config['app']['name'], $config['app']['version']);
 
 $application->register('app:check')
     ->setDescription('Check application configuration')
