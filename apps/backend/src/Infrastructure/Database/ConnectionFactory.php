@@ -8,22 +8,18 @@ use PDO;
 
 final class ConnectionFactory
 {
-    public static function create(): PDO
+    public static function create(array $config): PDO
     {
-        $host = getenv('DB_HOST') ?: 'localhost';
-        $port = getenv('DB_PORT') ?: '5432';
-        $database = getenv('DB_NAME') ?: 'sync';
-        $username = getenv('DB_USER') ?: 'sync';
-        $password = getenv('DB_PASSWORD') ?: '';
+        $database = $config['database'];
 
         $dsn = sprintf(
-            'pgsql:host=%s;port=%s;dbname=%s',
-            $host,
-            $port,
-            $database
+            'pgsql:host=%s;port=%d;dbname=%s',
+            $database['host'],
+            $database['port'],
+            $database['database'],
         );
 
-        return new PDO($dsn, $username, $password, [
+        return new PDO($dsn, $database['username'], $database['password'], [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES => false,
