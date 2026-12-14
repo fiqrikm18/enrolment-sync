@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+
+/vendor/
+/apps/backend/vendor/
+/apps/backend/.phpunit.cache/
+
+.phpunit.result.cache
+
+.DS_Store
+.idea/
+.vscode/
