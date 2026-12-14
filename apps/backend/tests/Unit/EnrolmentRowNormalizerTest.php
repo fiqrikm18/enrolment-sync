@@ -7,6 +7,7 @@ namespace App\Tests\Unit;
 use App\Application\Import\Csv\CsvRecord;
 use App\Application\Import\Csv\EnrolmentRowNormalizer;
 use App\Application\Import\Csv\UtcTimestampParser;
+use App\Application\Import\RowValidationReason;
 use PHPUnit\Framework\TestCase;
 
 final class EnrolmentRowNormalizerTest extends TestCase
@@ -59,11 +60,12 @@ final class EnrolmentRowNormalizerTest extends TestCase
         );
     }
 
-    public function testBlankLastNameIsValid(): void
+    public function testBlankLastNameBecomesNull(): void
     {
         $row = $this->normalizer->normalise($this->record(['last_name' => '   ']));
 
         self::assertSame([], $row->errors);
+        self::assertNull($row->failureReason);
         self::assertNull($row->lastName);
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Application\Import\Csv;
 
+use App\Application\Import\RowValidationReason;
 use DateTimeImmutable;
 
 final readonly class EnrolmentRowNormalizer
@@ -39,30 +40,51 @@ final readonly class EnrolmentRowNormalizer
                         $record->actualColumns,
                     ),
                 ]],
+                failureReason: RowValidationReason::MissingField,
             );
         }
 
         $values = $record->values;
-        $errors = [];
+        $failures = [];
 
         $email = mb_strtolower(trim($values['email'] ?? ''));
 
         if ($email === '') {
-            $errors[] = $this->error('email', 'email is required.');
+            $failures[] = $this->failure(
+                'email',
+                'email is required.',
+                RowValidationReason::MissingField,
+            );
         } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $errors[] = $this->error('email', 'email must be a valid email address.');
+            $failures[] = $this->failure(
+                'email',
+                'email must be a valid email address.',
+                RowValidationReason::InvalidEmail,
+            );
         } elseif (mb_strlen($email) > 255) {
-            $errors[] = $this->error('email', 'email must be at most 255 characters.');
+            $failures[] = $this->failure(
+                'email',
+                'email must be at most 255 characters.',
+                RowValidationReason::InvalidEmail,
+            );
             $email = null;
         }
 
         $firstName = $this->normaliseName($values['first_name'] ?? '');
 
         if ($firstName === '') {
-            $errors[] = $this->error('first_name', 'first_name is required.');
+            $failures[] = $this->failure(
+                'first_name',
+                'first_name is required.',
+                RowValidationReason::MissingField,
+            );
             $firstName = null;
         } elseif (mb_strlen($firstName) > 100) {
-            $errors[] = $this->error('first_name', 'first_name must be at most 100 characters.');
+            $failures[] = $this->failure(
+                'first_name',
+                'first_name must be at most 100 characters.',
+                RowValidationReason::MissingField,
+            );
             $firstName = null;
         }
 
@@ -71,44 +93,88 @@ final readonly class EnrolmentRowNormalizer
         if ($lastName === '') {
             $lastName = null;
         } elseif (mb_strlen($lastName) > 100) {
-            $errors[] = $this->error('last_name', 'last_name must be at most 100 characters.');
+            $failures[] = $this->failure(
+                'last_name',
+                'last_name must be at most 100 characters.',
+                RowValidationReason::MissingField,
+            );
             $lastName = null;
         }
 
         $courseCode = trim($values['course_code'] ?? '');
 
         if ($courseCode === '') {
-            $errors[] = $this->error('course_code', 'course_code is required.');
+            $failures[] = $this->failure(
+                'course_code',
+                'course_code is required.',
+                RowValidationReason::MissingField,
+            );
             $courseCode = null;
         } elseif (mb_strlen($courseCode) > 32) {
-            $errors[] = $this->error('course_code', 'course_code must be at most 32 characters.');
+            $failures[] = $this->failure(
+                'course_code',
+                'course_code must be at most 32 characters.',
+                RowValidationReason::MissingField,
+            );
             $courseCode = null;
         }
 
         $role = trim($values['role'] ?? '');
 
         if ($role === '') {
-            $errors[] = $this->error('role', 'role is required.');
+            $failures[] = $this->failure(
+                'role',
+                'role is required.',
+                RowValidationReason::MissingField,
+            );
         } elseif (!in_array($role, self::ROLES, true)) {
-            $errors[] = $this->error('role', 'role must be one of: student, assistant, teacher.');
+            $failures[] = $this->failure(
+                'role',
+                'role must be one of: student, assistant, teacher.',
+                RowValidationReason::MissingField,
+            );
         }
 
-        $startsAt = $this->requiredTimestamp($values, 'starts_at', $errors);
-        $endsAt = $this->requiredTimestamp($values, 'ends_at', $errors);
+        $startsAt = $this->requiredTimestamp(
+            $values,
+            'starts_at',
+            $failures,
+        );
+        $endsAt = $this->requiredTimestamp(
+            $values,
+            'ends_at',
+            $failures,
+        );
 
         if ($startsAt !== null && $endsAt !== null && $endsAt < $startsAt) {
-            $errors[] = $this->error('ends_at', 'ends_at must not be before starts_at.');
+            $failures[] = $this->failure(
+                'ends_at',
+                'ends_at must not be before starts_at.',
+                RowValidationReason::EndsBeforeStart,
+            );
         }
 
         $status = trim($values['status'] ?? '');
 
         if ($status === '') {
-            $errors[] = $this->error('status', 'status is required.');
+            $failures[] = $this->failure(
+                'status',
+                'status is required.',
+                RowValidationReason::MissingField,
+            );
         } elseif (!in_array($status, self::STATUSES, true)) {
-            $errors[] = $this->error('status', 'status must be one of: active, suspended.');
+            $failures[] = $this->failure(
+                'status',
+                'status must be one of: active, suspended.',
+                RowValidationReason::MissingField,
+            );
         }
 
-        $sourceUpdatedAt = $this->requiredTimestamp($values, 'source_updated_at', $errors);
+        $sourceUpdatedAt = $this->requiredTimestamp(
+            $values,
+            'source_updated_at',
+            $failures,
+        );
 
         $notes = trim($values['notes'] ?? '');
         $notes = $notes === '' ? null : $notes;
@@ -125,7 +191,14 @@ final readonly class EnrolmentRowNormalizer
             endsAt: $endsAt,
             sourceUpdatedAt: $sourceUpdatedAt,
             notes: $notes,
-            errors: $errors,
+            errors: array_map(
+                static fn (array $failure): array => [
+                    'field' => $failure['field'],
+                    'message' => $failure['message'],
+                ],
+                $failures,
+            ),
+            failureReason: $failures[0]['reason'] ?? null,
         );
     }
 
@@ -139,14 +212,21 @@ final readonly class EnrolmentRowNormalizer
 
     /**
      * @param array<string, string> $values
-     * @param list<array{field: string, message: string}> $errors
+     * @param list<array{field: string, message: string, reason: RowValidationReason}> $failures
      */
-    private function requiredTimestamp(array $values, string $field, array &$errors): ?DateTimeImmutable
-    {
+    private function requiredTimestamp(
+        array $values,
+        string $field,
+        array &$failures,
+    ): ?DateTimeImmutable {
         $raw = trim($values[$field] ?? '');
 
         if ($raw === '') {
-            $errors[] = $this->error($field, sprintf('%s is required.', $field));
+            $failures[] = $this->failure(
+                $field,
+                sprintf('%s is required.', $field),
+                RowValidationReason::MissingField,
+            );
 
             return null;
         }
@@ -154,7 +234,11 @@ final readonly class EnrolmentRowNormalizer
         $parsed = $this->timestamps->parse($raw);
 
         if ($parsed === null) {
-            $errors[] = $this->error($field, sprintf('%s must be a valid ISO 8601 timestamp.', $field));
+            $failures[] = $this->failure(
+                $field,
+                sprintf('%s must be a valid ISO 8601 timestamp.', $field),
+                RowValidationReason::BadDate,
+            );
 
             return null;
         }
@@ -163,10 +247,17 @@ final readonly class EnrolmentRowNormalizer
     }
 
     /**
-     * @return array{field: string, message: string}
+     * @return array{field: string, message: string, reason: RowValidationReason}
      */
-    private function error(string $field, string $message): array
-    {
-        return ['field' => $field, 'message' => $message];
+    private function failure(
+        string $field,
+        string $message,
+        RowValidationReason $reason,
+    ): array {
+        return [
+            'field' => $field,
+            'message' => $message,
+            'reason' => $reason,
+        ];
     }
 }
