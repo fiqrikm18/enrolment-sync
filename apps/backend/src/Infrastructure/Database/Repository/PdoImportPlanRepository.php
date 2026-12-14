@@ -9,6 +9,7 @@ use App\Application\Import\Exception\ImportConflictException;
 use App\Application\Import\Exception\ImportNotFoundException;
 use App\Application\Import\ImportAction;
 use App\Application\Import\ImportBatch;
+use App\Application\Import\ImportLock;
 use App\Application\Import\ImportPlanRepositoryInterface;
 use App\Application\Import\ImportReason;
 use App\Application\Import\ImportResult;
@@ -23,8 +24,6 @@ use Throwable;
 
 final readonly class PdoImportPlanRepository implements ImportPlanRepositoryInterface
 {
-    private const ADVISORY_LOCK_KEY = 7_241_889_301;
-
     private int $batchSize;
 
     public function __construct(
@@ -173,7 +172,7 @@ final readonly class PdoImportPlanRepository implements ImportPlanRepositoryInte
 
         try {
             $this->pdo->prepare('SELECT pg_advisory_xact_lock(?)')
-                ->execute([self::ADVISORY_LOCK_KEY]);
+                ->execute([ImportLock::ADVISORY_LOCK_KEY]);
 
             $batch = $this->lockBatch($batchId);
 
