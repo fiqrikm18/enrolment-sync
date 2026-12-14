@@ -11,6 +11,7 @@ use App\Infrastructure\Database\Repository\PdoEnrolmentRepository;
 use App\Tests\Support\EnrolmentFactory;
 use App\Tests\Support\PostgresTestCase;
 use DateTimeImmutable;
+use PDOException;
 
 final class PdoEnrolmentRepositoryTest extends PostgresTestCase
 {
@@ -118,6 +119,15 @@ final class PdoEnrolmentRepositoryTest extends PostgresTestCase
         self::assertSame('Transferred from campus B; confirm with registrar.', $updated->notes);
 
         self::assertEquals($updated, $this->repository->find($saved->id));
+    }
+
+    public function testRejectsDuplicateIdentity(): void
+    {
+        $this->repository->insert(EnrolmentFactory::make());
+
+        $this->expectException(PDOException::class);
+
+        $this->repository->insert(EnrolmentFactory::make());
     }
 
     public function testUpdateThrowsWhenMissing(): void

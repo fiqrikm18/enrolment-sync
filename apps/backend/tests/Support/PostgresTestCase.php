@@ -53,7 +53,7 @@ abstract class PostgresTestCase extends TestCase
         $this->pdo->exec('CREATE INDEX enrolments_course_code ON enrolments (course_code)');
         $this->pdo->exec('CREATE INDEX enrolments_status ON enrolments (status)');
         $this->pdo->exec(
-            'CREATE INDEX idx_enrolments_email_course_starts_at'
+            'CREATE UNIQUE INDEX uniq_enrolments_email_course_starts_at'
             . ' ON enrolments (email, course_code, starts_at)',
         );
     }
