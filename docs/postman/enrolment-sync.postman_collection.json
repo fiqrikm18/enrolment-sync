@@ -1,0 +1,919 @@
+{
+    "info": {
+        "_postman_id": "8b1c4f52-6d0a-4f2e-9c3b-2f7d5a1e4b60",
+        "name": "Enrolment Sync API",
+        "description": "Requests for the Enrolment Sync import API (`/api/v1`).\n\nStart with **Upload and preview**. It stores the returned batch id in the `batch_id`\ncollection variable, so the batch summary, the row pages and the apply request pick it\nup automatically.\n\nThe upload uses `sample/enrolments_sample.csv`, relative to the repository root. In the\nPostman desktop app that path resolves as it is; on Postman Cloud, choose a file of\nyour own.\n\nThe sample export contains one deliberately invalid row, so the preview reports\n`create: 35` and `skip: 1`.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "item": [
+        {
+            "name": "Service",
+            "description": "Endpoints that report whether the API and the database are up.",
+            "item": [
+                {
+                    "name": "API home",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1"
+                            ],
+                            "query": []
+                        },
+                        "description": "Service banner."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "originalRequest": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1"
+                                    ],
+                                    "query": []
+                                }
+                            },
+                            "status": "200",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"application\": \"Enrolment Sync\",\n    \"status\": \"running\"\n}",
+                            "description": "The API is running."
+                        }
+                    ]
+                },
+                {
+                    "name": "Health",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/health",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "health"
+                            ],
+                            "query": []
+                        },
+                        "description": "Runs `SELECT 1` against the database. A `500` means the database is unreachable."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "originalRequest": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/health",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "health"
+                                    ],
+                                    "query": []
+                                }
+                            },
+                            "status": "200",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"status\": \"ok\",\n    \"database\": \"connected\"\n}",
+                            "description": "The API and the database are reachable."
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "Imports",
+            "description": "Upload a CSV, read the preview, then apply it.",
+            "item": [
+                {
+                    "name": "Upload and preview",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('returns 201', function () {",
+                                    "    pm.response.to.have.status(201);",
+                                    "});",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('has a batch id', function () {",
+                                    "    pm.expect(body.id).to.be.a('number');",
+                                    "});",
+                                    "",
+                                    "pm.test('is previewed', function () {",
+                                    "    pm.expect(body.status).to.eql('previewed');",
+                                    "});",
+                                    "",
+                                    "pm.collectionVariables.set('batch_id', body.id);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "body": {
+                            "mode": "formdata",
+                            "formdata": [
+                                {
+                                    "key": "file",
+                                    "type": "file",
+                                    "src": "sample/enrolments_sample.csv",
+                                    "contentType": "text/csv",
+                                    "description": "CSV export. The path is relative to the repository root."
+                                }
+                            ]
+                        },
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/imports",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "imports"
+                            ],
+                            "query": []
+                        },
+                        "description": "Uploads a CSV and classifies every row. The preview does not change `enrolments`; only the apply request writes."
+                    },
+                    "response": [
+                        {
+                            "name": "201 Created",
+                            "originalRequest": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "formdata",
+                                    "formdata": [
+                                        {
+                                            "key": "file",
+                                            "type": "file",
+                                            "src": "sample/enrolments_sample.csv",
+                                            "contentType": "text/csv",
+                                            "description": "CSV export. The path is relative to the repository root."
+                                        }
+                                    ]
+                                },
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports"
+                                    ],
+                                    "query": []
+                                }
+                            },
+                            "status": "201",
+                            "code": 201,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"id\": 1,\n    \"filename\": \"enrolments_sample.csv\",\n    \"checksum\": \"50faab0000a589858038d43512586ac96eb5a7ee437a3009c3ec152b42d15c90\",\n    \"status\": \"previewed\",\n    \"counts\": {\n        \"create\": 35,\n        \"update\": 0,\n        \"unchanged\": 0,\n        \"skip\": 1,\n        \"conflict\": 0,\n        \"delete\": 0\n    },\n    \"applied\": {\n        \"created\": 0,\n        \"updated\": 0,\n        \"deleted\": 0\n    },\n    \"deletions_skipped\": false,\n    \"error_message\": null,\n    \"created_at\": \"2026-12-14T09:00:00Z\",\n    \"applied_at\": null\n}",
+                            "description": "The preview was created. The batch id is stored in the `batch_id` collection variable."
+                        },
+                        {
+                            "name": "422 Unprocessable Entity",
+                            "originalRequest": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "formdata",
+                                    "formdata": [
+                                        {
+                                            "key": "file",
+                                            "type": "file",
+                                            "src": "sample/enrolments_sample.csv",
+                                            "contentType": "text/csv",
+                                            "description": "CSV export. The path is relative to the repository root."
+                                        }
+                                    ]
+                                },
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports"
+                                    ],
+                                    "query": []
+                                }
+                            },
+                            "status": "422",
+                            "code": 422,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"error\": \"422 Unprocessable Entity\",\n    \"message\": \"The import file is missing required columns: email.\"\n}",
+                            "description": "The CSV could not be read: a required column is missing, the header is duplicated, or the file is empty."
+                        },
+                        {
+                            "name": "413 Payload Too Large",
+                            "originalRequest": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "body": {
+                                    "mode": "formdata",
+                                    "formdata": [
+                                        {
+                                            "key": "file",
+                                            "type": "file",
+                                            "src": "sample/enrolments_sample.csv",
+                                            "contentType": "text/csv",
+                                            "description": "CSV export. The path is relative to the repository root."
+                                        }
+                                    ]
+                                },
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports"
+                                    ],
+                                    "query": []
+                                }
+                            },
+                            "status": "413",
+                            "code": 413,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"error\": \"413 Payload Too Large\",\n    \"message\": \"The import file is larger than the 134217728 byte limit.\"\n}",
+                            "description": "The file is larger than `IMPORT_MAX_FILE_SIZE`."
+                        }
+                    ]
+                },
+                {
+                    "name": "Batch summary",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('returns 200', function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/imports/{{batch_id}}",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "imports",
+                                "{{batch_id}}"
+                            ],
+                            "query": []
+                        },
+                        "description": "The counts and the state of one batch."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "originalRequest": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports/{{batch_id}}",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports",
+                                        "{{batch_id}}"
+                                    ],
+                                    "query": []
+                                }
+                            },
+                            "status": "200",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"id\": 1,\n    \"filename\": \"enrolments_sample.csv\",\n    \"checksum\": \"50faab0000a589858038d43512586ac96eb5a7ee437a3009c3ec152b42d15c90\",\n    \"status\": \"previewed\",\n    \"counts\": {\n        \"create\": 35,\n        \"update\": 0,\n        \"unchanged\": 0,\n        \"skip\": 1,\n        \"conflict\": 0,\n        \"delete\": 0\n    },\n    \"applied\": {\n        \"created\": 0,\n        \"updated\": 0,\n        \"deleted\": 0\n    },\n    \"deletions_skipped\": false,\n    \"error_message\": null,\n    \"created_at\": \"2026-12-14T09:00:00Z\",\n    \"applied_at\": null\n}",
+                            "description": "The batch summary."
+                        },
+                        {
+                            "name": "404 Not Found",
+                            "originalRequest": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports/{{batch_id}}",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports",
+                                        "{{batch_id}}"
+                                    ],
+                                    "query": []
+                                }
+                            },
+                            "status": "404",
+                            "code": 404,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"error\": \"404 Not Found\",\n    \"message\": \"Import batch 1 was not found.\"\n}",
+                            "description": "No batch has that id."
+                        }
+                    ]
+                },
+                {
+                    "name": "Rows",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('returns 200', function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('is paginated', function () {",
+                                    "    pm.expect(body.limit).to.be.a('number');",
+                                    "    pm.expect(body.offset).to.be.a('number');",
+                                    "    pm.expect(body.rows.length).to.be.at.most(body.limit);",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/rows",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "imports",
+                                "{{batch_id}}",
+                                "rows"
+                            ],
+                            "query": []
+                        },
+                        "description": "The first page of rows. The page size defaults to 50 and is capped at 200."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "originalRequest": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/rows",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports",
+                                        "{{batch_id}}",
+                                        "rows"
+                                    ],
+                                    "query": []
+                                }
+                            },
+                            "status": "200",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"batch_id\": 1,\n    \"total\": 36,\n    \"limit\": 50,\n    \"offset\": 0,\n    \"rows\": [\n        {\n            \"row\": 2,\n            \"action\": \"create\",\n            \"reason\": \"new\",\n            \"key\": {\n                \"email\": \"user1@example.com\",\n                \"course_code\": \"PHY210\",\n                \"starts_at\": \"2026-03-11T09:00:00Z\"\n            },\n            \"before\": null,\n            \"after\": {\n                \"email\": \"user1@example.com\",\n                \"first_name\": \"Linh\",\n                \"last_name\": \"Nakamura\",\n                \"course_code\": \"PHY210\",\n                \"role\": \"student\",\n                \"starts_at\": \"2026-03-11T09:00:00Z\",\n                \"ends_at\": \"2026-11-11T17:00:00Z\",\n                \"status\": \"active\",\n                \"source_updated_at\": \"2026-02-11T08:00:00Z\",\n                \"notes\": null\n            },\n            \"changed_fields\": [],\n            \"errors\": []\n        },\n        {\n            \"row\": 6,\n            \"action\": \"skip\",\n            \"reason\": \"invalid_row\",\n            \"key\": {\n                \"email\": \"john@example.com@example.com\",\n                \"course_code\": \"MATH200\",\n                \"starts_at\": \"2026-03-27T09:00:00Z\"\n            },\n            \"before\": null,\n            \"after\": null,\n            \"changed_fields\": [],\n            \"errors\": [\n                {\n                    \"field\": \"email\",\n                    \"message\": \"email must be a valid email address.\"\n                }\n            ]\n        }\n    ]\n}",
+                            "description": "One page of classified rows."
+                        }
+                    ]
+                },
+                {
+                    "name": "Rows, second page",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/rows?limit=50&offset=50",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "imports",
+                                "{{batch_id}}",
+                                "rows"
+                            ],
+                            "query": [
+                                {
+                                    "key": "limit",
+                                    "value": "50"
+                                },
+                                {
+                                    "key": "offset",
+                                    "value": "50"
+                                }
+                            ]
+                        },
+                        "description": "The next page of rows. `limit` is 1 to 200, `offset` is any non-negative integer."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "originalRequest": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/rows?limit=50&offset=50",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports",
+                                        "{{batch_id}}",
+                                        "rows"
+                                    ],
+                                    "query": [
+                                        {
+                                            "key": "limit",
+                                            "value": "50"
+                                        },
+                                        {
+                                            "key": "offset",
+                                            "value": "50"
+                                        }
+                                    ]
+                                }
+                            },
+                            "status": "200",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"batch_id\": 1,\n    \"total\": 36,\n    \"limit\": 50,\n    \"offset\": 50,\n    \"rows\": []\n}",
+                            "description": "A page past the end of the rows is empty, not an error."
+                        }
+                    ]
+                },
+                {
+                    "name": "Rows filtered by action",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/rows?action=skip",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "imports",
+                                "{{batch_id}}",
+                                "rows"
+                            ],
+                            "query": [
+                                {
+                                    "key": "action",
+                                    "value": "skip"
+                                }
+                            ]
+                        },
+                        "description": "Only the rows with this action. One of `create`, `update`, `unchanged`, `skip`, `conflict`, `delete`. An unknown action is a `422`."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "originalRequest": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/rows?action=skip",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports",
+                                        "{{batch_id}}",
+                                        "rows"
+                                    ],
+                                    "query": [
+                                        {
+                                            "key": "action",
+                                            "value": "skip"
+                                        }
+                                    ]
+                                }
+                            },
+                            "status": "200",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"batch_id\": 1,\n    \"total\": 1,\n    \"limit\": 50,\n    \"offset\": 0,\n    \"rows\": [\n        {\n            \"row\": 6,\n            \"action\": \"skip\",\n            \"reason\": \"invalid_row\",\n            \"key\": {\n                \"email\": \"john@example.com@example.com\",\n                \"course_code\": \"MATH200\",\n                \"starts_at\": \"2026-03-27T09:00:00Z\"\n            },\n            \"before\": null,\n            \"after\": null,\n            \"changed_fields\": [],\n            \"errors\": [\n                {\n                    \"field\": \"email\",\n                    \"message\": \"email must be a valid email address.\"\n                }\n            ]\n        }\n    ]\n}",
+                            "description": "The invalid row of the sample export."
+                        }
+                    ]
+                },
+                {
+                    "name": "Rows filtered by reason",
+                    "request": {
+                        "method": "GET",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/rows?reason=invalid_row",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "imports",
+                                "{{batch_id}}",
+                                "rows"
+                            ],
+                            "query": [
+                                {
+                                    "key": "reason",
+                                    "value": "invalid_row"
+                                }
+                            ]
+                        },
+                        "description": "Only the rows with this reason code. An unknown reason returns an empty page rather than an error."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "originalRequest": {
+                                "method": "GET",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/rows?reason=invalid_row",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports",
+                                        "{{batch_id}}",
+                                        "rows"
+                                    ],
+                                    "query": [
+                                        {
+                                            "key": "reason",
+                                            "value": "invalid_row"
+                                        }
+                                    ]
+                                }
+                            },
+                            "status": "200",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"batch_id\": 1,\n    \"total\": 1,\n    \"limit\": 50,\n    \"offset\": 0,\n    \"rows\": [\n        {\n            \"row\": 6,\n            \"action\": \"skip\",\n            \"reason\": \"invalid_row\",\n            \"key\": {\n                \"email\": \"john@example.com@example.com\",\n                \"course_code\": \"MATH200\",\n                \"starts_at\": \"2026-03-27T09:00:00Z\"\n            },\n            \"before\": null,\n            \"after\": null,\n            \"changed_fields\": [],\n            \"errors\": [\n                {\n                    \"field\": \"email\",\n                    \"message\": \"email must be a valid email address.\"\n                }\n            ]\n        }\n    ]\n}",
+                            "description": "The invalid row of the sample export."
+                        }
+                    ]
+                },
+                {
+                    "name": "Apply",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('returns 200', function () {",
+                                    "    pm.response.to.have.status(200);",
+                                    "});",
+                                    "",
+                                    "const body = pm.response.json();",
+                                    "",
+                                    "pm.test('is applied', function () {",
+                                    "    pm.expect(body.status).to.eql('applied');",
+                                    "});"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Accept",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/apply",
+                            "host": [
+                                "{{base_url}}"
+                            ],
+                            "path": [
+                                "api",
+                                "v1",
+                                "imports",
+                                "{{batch_id}}",
+                                "apply"
+                            ],
+                            "query": []
+                        },
+                        "description": "Writes the valid rows to `enrolments` in one transaction. Invalid and conflicting rows are skipped and reported in the preview. Applying the same batch twice is a `409`."
+                    },
+                    "response": [
+                        {
+                            "name": "200 OK",
+                            "originalRequest": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/apply",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports",
+                                        "{{batch_id}}",
+                                        "apply"
+                                    ],
+                                    "query": []
+                                }
+                            },
+                            "status": "200",
+                            "code": 200,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"batch_id\": 1,\n    \"status\": \"applied\",\n    \"applied\": {\n        \"created\": 35,\n        \"updated\": 0,\n        \"deleted\": 0\n    },\n    \"applied_at\": \"2026-12-14T09:05:00Z\"\n}",
+                            "description": "The batch was applied."
+                        },
+                        {
+                            "name": "409 Conflict",
+                            "originalRequest": {
+                                "method": "POST",
+                                "header": [
+                                    {
+                                        "key": "Accept",
+                                        "value": "application/json"
+                                    }
+                                ],
+                                "url": {
+                                    "raw": "{{base_url}}/api/v1/imports/{{batch_id}}/apply",
+                                    "host": [
+                                        "{{base_url}}"
+                                    ],
+                                    "path": [
+                                        "api",
+                                        "v1",
+                                        "imports",
+                                        "{{batch_id}}",
+                                        "apply"
+                                    ],
+                                    "query": []
+                                }
+                            },
+                            "status": "409",
+                            "code": 409,
+                            "_postman_previewlanguage": "json",
+                            "header": [
+                                {
+                                    "key": "Content-Type",
+                                    "value": "application/json"
+                                }
+                            ],
+                            "body": "{\n    \"error\": \"409 Conflict\",\n    \"message\": \"Import batch 1 has already been applied.\"\n}",
+                            "description": "The batch was applied before, or it is not in the `previewed` state."
+                        }
+                    ]
+                }
+            ]
+        }
+    ],
+    "variable": [
+        {
+            "key": "base_url",
+            "value": "http://127.0.0.1:8080",
+            "type": "string"
+        },
+        {
+            "key": "batch_id",
+            "value": "1",
+            "type": "string"
+        }
+    ]
+}
