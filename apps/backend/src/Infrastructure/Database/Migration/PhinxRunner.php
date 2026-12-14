@@ -9,7 +9,14 @@ use Symfony\Component\Process\Process;
 
 final readonly class PhinxRunner
 {
-    public function __construct(private string $projectRoot) {}
+    private string $configFile;
+
+    public function __construct(
+        private string $projectRoot,
+        ?string $configFile = null,
+    ) {
+        $this->configFile = $configFile ?? $projectRoot . '/config/phinx.php';
+    }
 
     /**
      * @param list<string> $arguments
@@ -19,7 +26,7 @@ final readonly class PhinxRunner
         callable $onOutput,
     ): int {
         $phinxBinary = $this->projectRoot . '/vendor/bin/phinx';
-        $configFile = $this->projectRoot . '/config/phinx.php';
+        $configFile = $this->configFile;
 
         if (!is_file($phinxBinary)) {
             throw new RuntimeException('Phinx executable was not found.');
