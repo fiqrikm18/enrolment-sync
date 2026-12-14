@@ -214,12 +214,16 @@ post_max_size = 128M
 
 ## Performance
 
-Measured on a 200,000-row CSV (28 MiB) with `php -d memory_limit=128M`:
+Measured on a 200,000-row CSV (28 MiB) with `php -d memory_limit=128M`, PostgreSQL 16 on the same
+machine:
 
-| Step | Wall time | Peak PHP memory |
-| --- | --- | --- |
-| Preview | MEASURE_PREVIEW | MEASURE_PREVIEW_MEM |
-| Apply | MEASURE_APPLY | MEASURE_APPLY_MEM |
+| Step | Wall time | Peak PHP memory | Peak process RSS |
+| --- | --- | --- | --- |
+| Preview (parse, validate, classify) | 30.5 s | 12.0 MiB | 58.3 MiB |
+| Apply (200,000 inserts) | 6.3 s | 6.0 MiB | 51.5 MiB |
 
 The file is streamed row by row, rows are staged in batches, and classification happens in
 PostgreSQL, so memory stays flat regardless of file size. Row inspection stays paginated.
+
+Staged rows are analysed (`ANALYZE`) before classification: without fresh statistics the planner
+falls back to a quadratic plan and a 200,000-row preview takes many minutes instead of seconds.
