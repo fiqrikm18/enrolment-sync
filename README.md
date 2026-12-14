@@ -1,6 +1,9 @@
 # Enrolment Sync
 
-Backend for importing enrolment exports from CSV. The import flow is **upload → preview → apply**:
+Backend for importing enrolment exports from CSV. The same import core is driven by two entry
+points: the HTTP API and the CLI.
+
+The API flow is **upload → preview → apply**:
 
 1. A CSV is uploaded and parsed into a staging plan.
 2. The plan is classified row by row (create / update / unchanged / skip / conflict / delete).
@@ -8,6 +11,9 @@ Backend for importing enrolment exports from CSV. The import flow is **upload �
 4. Apply writes the valid rows to `enrolments` in one transaction.
 
 Preview never modifies `enrolments`. Only an explicit apply does.
+
+The CLI flow is **import**, with an optional `--dry-run` that reports without writing. The CLI
+uses its own reason codes, listed in the [CLI](#cli) section.
 
 - Backend: `apps/backend` (PHP 8.4, Slim 4, PostgreSQL 16)
 - Sample export: `sample/enrolments_sample.csv`
@@ -19,8 +25,10 @@ docker compose up -d db
 cd apps/backend
 composer install
 cp .env.example .env
-php bin/sync db:migrate
+php bin/sync create-schema
 ```
+
+`create-schema` creates the database if it does not exist and applies every migration.
 
 Run the tests (they use throwaway PostgreSQL schemas, so the migrated database is not touched):
 
@@ -29,7 +37,7 @@ cd apps/backend
 vendor/bin/phpunit
 ```
 
-## How rows are classified
+## How rows are classified in the API
 
 Every row in the file gets exactly one action and one reason code.
 
@@ -163,27 +171,51 @@ Responds `200`:
 
 ```bash
 cd apps/backend
-php bin/sync import:preview ../../sample/enrolments_sample.csv
-php bin/sync import:apply 1
+php bin/sync create-schema
+php bin/sync import --file ../../sample/enrolments_sample.csv --dry-run --format=json
+php bin/sync import --file ../../sample/enrolments_sample.csv
 ```
 
-`import:preview` prints the batch id and the counts:
+`create-schema` creates the database if it does not exist and applies every migration.
+
+`import` reads a CSV file and reports one line per data row. `--dry-run` reports what the file
+would change and writes nothing. Without `--dry-run` the rows are written in one transaction.
+
+`--format=json` prints the report as JSON, one entry per data row:
+
+```json
+{"rows":[{"line":1,"action":"create","reason":"ok"}]}
+```
+
+`line` is the 1-based data row number, the header excluded. `--format=text` (the default) prints
+the same rows in a table and ends with a summary:
 
 ```
-Import batch 1 previewed.
-create=35 update=0 unchanged=0
-skip=1 conflict=0 delete=0
+1      create     ok
+2      create     ok
+...
+36 rows: 33 create, 0 update, 0 unchanged, 1 skip, 2 conflict
 ```
 
-`import:apply` prints what it wrote:
+The CLI uses its own reason codes:
 
-```
-Import batch 1 applied.
-created=35 updated=0 deleted=0
-```
+| Action | Reason | Meaning |
+| --- | --- | --- |
+| `create`, `update`, `unchanged` | `ok` | The row is valid and is written, or matches what is stored. |
+| `skip` | `invalid_email` | The email address is not valid. |
+| `skip` | `missing_field` | A required field is empty or not allowed. |
+| `skip` | `bad_date` | A timestamp cannot be parsed. |
+| `skip` | `ends_before_start` | `ends_at` is before `starts_at`. |
+| `skip` | `duplicate_in_file` | A later row repeats the email, course and role of an earlier row; the first row wins. |
+| `skip` | `stale_source` | A later duplicate carries an older `source_updated_at`, or the stored row is newer than the file. |
+| `conflict` | `role_conflict_in_file` | The email and course appear with more than one role; every such row conflicts. |
+| `conflict` | `duplicate_in_file` | The stored row has the same identity and the same source timestamp but different content. |
+
+Validation runs first, and a row that fails validation takes no part in the file checks. The CLI
+never deletes: rows that are missing from the file are left alone.
 
 Both commands exit `0` on success and `1` when the file is unreadable, the file is invalid, or the
-batch is missing or already applied.
+database cannot be reached.
 
 ## Configuration
 
@@ -221,9 +253,15 @@ machine:
 | --- | --- | --- | --- |
 | Preview (parse, validate, classify) | 30.5 s | 12.0 MiB | 58.3 MiB |
 | Apply (200,000 inserts) | 6.3 s | 6.0 MiB | 51.5 MiB |
+| CLI dry run | 21.1 s | 42.0 MiB | 85.8 MiB |
+| CLI import (200,000 inserts) | 36.7 s | 44.0 MiB | 87.6 MiB |
 
 The file is streamed row by row, rows are staged in batches, and classification happens in
 PostgreSQL, so memory stays flat regardless of file size. Row inspection stays paginated.
+
+The CLI reads the file twice, once to group the rows by email and course and once to classify
+them. The report is written out row by row and the stored rows are looked up in batches, so a
+large file does not have to fit in memory.
 
 Staged rows are analysed (`ANALYZE`) before classification: without fresh statistics the planner
 falls back to a quadratic plan and a 200,000-row preview takes many minutes instead of seconds.
