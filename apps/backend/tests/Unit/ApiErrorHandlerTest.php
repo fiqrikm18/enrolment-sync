@@ -14,6 +14,11 @@ use Slim\Exception\HttpNotFoundException;
 use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 
+use App\Application\Import\Exception\ImportConflictException;
+use App\Application\Import\Exception\ImportFileTooLargeException;
+use App\Application\Import\Exception\ImportNotFoundException;
+use App\Application\Import\Exception\InvalidImportException;
+
 final class ApiErrorHandlerTest extends TestCase
 {
     public function testRendersNotFoundAsJson(): void
@@ -82,6 +87,32 @@ final class ApiErrorHandlerTest extends TestCase
             '{"error":"500 Internal Server Error","message":"secret database detail"}',
             (string) $response->getBody(),
         );
+    }
+
+    public function testRendersImportErrorsWithTheirStatusAndMessage(): void
+    {
+        $request = (new ServerRequestFactory())->createServerRequest('GET', '/api/v1/imports/1');
+
+        $cases = [
+            [new InvalidImportException('The limit is not valid.'), 422, '422 Unprocessable Entity'],
+            [
+                ImportFileTooLargeException::forLimit(1024),
+                413,
+                '413 Payload Too Large',
+            ],
+            [ImportNotFoundException::withId(1), 404, '404 Not Found'],
+            [ImportConflictException::alreadyApplied(1), 409, '409 Conflict'],
+        ];
+
+        foreach ($cases as [$exception, $status, $error]) {
+            $response = $this->handler()($request, $exception, false, true, true);
+
+            self::assertSame($status, $response->getStatusCode());
+            self::assertSame(
+                ['error' => $error, 'message' => $exception->getMessage()],
+                json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR),
+            );
+        }
     }
 
     private function handler(): ApiErrorHandler

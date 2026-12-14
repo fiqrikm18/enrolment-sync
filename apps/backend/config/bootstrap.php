@@ -18,6 +18,7 @@ $dotenv->safeLoad();
 $config = [
     'app' => require __DIR__ . '/app.php',
     'database' => require __DIR__ . '/database.php',
+    'import' => require __DIR__ . '/import.php',
     'logging' => require __DIR__ . '/logging.php',
 ];
 
