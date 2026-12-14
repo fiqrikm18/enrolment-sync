@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Support;
 
+use App\Infrastructure\Database\ConnectionFactory;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -21,22 +22,8 @@ abstract class PostgresTestCase extends TestCase
     protected function setUp(): void
     {
         $config = require dirname(__DIR__, 2) . '/config/bootstrap.php';
-        $database = $config['database'];
 
-        $this->pdo = new PDO(
-            sprintf(
-                'pgsql:host=%s;port=%d;dbname=%s',
-                $database['host'],
-                $database['port'],
-                $database['database'],
-            ),
-            $database['username'],
-            $database['password'],
-            [
-                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            ],
-        );
+        $this->pdo = ConnectionFactory::create($config);
 
         // Random hex makes the identifier safe to interpolate without quoting.
         $this->schema = 'test_' . bin2hex(random_bytes(8));
