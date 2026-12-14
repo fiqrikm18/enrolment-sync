@@ -3,12 +3,20 @@
 
 declare(strict_types=1);
 
+use App\Application\Import\Csv\EnrolmentCsvReader;
+use App\Application\Import\Csv\EnrolmentRowNormalizer;
+use App\Application\Import\Csv\UtcTimestampParser;
+use App\Application\Import\EnrolmentImportService;
 use App\Delivery\Console\Command\CreateMigrationCommand;
+use App\Delivery\Console\Command\ImportApplyCommand;
+use App\Delivery\Console\Command\ImportPreviewCommand;
 use App\Delivery\Console\Command\MigrateCommand;
 use App\Delivery\Console\Command\MigrationStatusCommand;
 use App\Delivery\Console\Command\RollbackCommand;
 use App\Delivery\Console\Command\ServeCommand;
+use App\Infrastructure\Database\ConnectionFactory;
 use App\Infrastructure\Database\Migration\PhinxRunner;
+use App\Infrastructure\Database\Repository\PdoImportPlanRepository;
 use App\Infrastructure\Logging\LoggerFactory;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -22,6 +30,14 @@ $config = require dirname(__DIR__) . '/config/bootstrap.php';
 $logger = LoggerFactory::create($config);
 
 $phinxRunner = new PhinxRunner(dirname(__DIR__));
+
+$pdo = (new ConnectionFactory())->create($config);
+
+$importService = new EnrolmentImportService(
+    new PdoImportPlanRepository($pdo, (int) ($config['import']['batch_size'] ?? 500)),
+    new EnrolmentCsvReader(),
+    new EnrolmentRowNormalizer(new UtcTimestampParser()),
+);
 
 $application = new Application($config['app']['name'], $config['app']['version']);
 
@@ -44,5 +60,9 @@ $application->addCommand(new MigrateCommand($phinxRunner));
 $application->addCommand(new RollbackCommand($phinxRunner));
 $application->addCommand(new MigrationStatusCommand($phinxRunner));
 $application->addCommand(new CreateMigrationCommand($phinxRunner));
+
+// Import Commands
+$application->addCommand(new ImportPreviewCommand($importService));
+$application->addCommand(new ImportApplyCommand($importService));
 
 exit($application->run());
