@@ -99,6 +99,11 @@ final readonly class PdoImportPlanRepository implements ImportPlanRepositoryInte
                 $this->insertRows($batchId, $buffer);
             }
 
+            // Staged rows are invisible to the planner's statistics until they are analysed, and
+            // without statistics the classification joins fall back to a quadratic plan.
+            $this->pdo->exec('ANALYZE import_rows');
+            $this->pdo->exec('ANALYZE enrolments');
+
             $this->classify($batchId);
 
             $this->pdo->commit();
@@ -330,8 +335,41 @@ final readonly class PdoImportPlanRepository implements ImportPlanRepositoryInte
         )->execute([$batchId]);
 
         $this->pdo->prepare(<<<'SQL'
-            WITH valid AS (
-                SELECT id, row_number, email, course_code, starts_at,
+            WITH valid AS MATERIALIZED (
+                SELECT id,
+                       email,
+                       course_code,
+                       starts_at,
+                       row_no,
+                       count(*) OVER (
+                           PARTITION BY email, course_code, starts_at
+                       ) AS key_total,
+                       row_number() OVER (
+                           PARTITION BY email, course_code, starts_at
+                           ORDER BY row_no
+                       ) AS key_occurrence
+                FROM (
+                    SELECT id, email, course_code, starts_at, row_number AS row_no
+                    FROM import_rows
+                    WHERE batch_id = ? AND validation_errors IS NULL
+                ) AS staged
+            )
+            UPDATE import_rows AS r
+            SET action = 'skip',
+                reason = 'duplicate_in_file'
+            FROM valid AS v
+            WHERE r.id = v.id
+              AND v.key_total > 1
+              AND v.key_occurrence > 1
+            SQL,
+        )->execute([$batchId]);
+
+        $this->pdo->prepare(<<<'SQL'
+            WITH valid AS MATERIALIZED (
+                SELECT id,
+                       email,
+                       course_code,
+                       starts_at,
                        md5(jsonb_build_array(
                            first_name, last_name, role, ends_at, status,
                            source_updated_at, notes
@@ -339,110 +377,134 @@ final readonly class PdoImportPlanRepository implements ImportPlanRepositoryInte
                 FROM import_rows
                 WHERE batch_id = ? AND validation_errors IS NULL
             ),
-            grouped AS (
-                SELECT email, course_code, starts_at,
-                       count(*) AS total,
-                       count(DISTINCT payload) AS variants,
-                       min(row_number) AS first_row
+            repeated AS (
+                SELECT email, course_code, starts_at
                 FROM valid
                 GROUP BY email, course_code, starts_at
+                HAVING count(*) > 1
+            ),
+            variants AS (
+                SELECT v.email, v.course_code, v.starts_at,
+                       count(DISTINCT v.payload) AS variant_count
+                FROM valid AS v
+                JOIN repeated AS d
+                  ON d.email = v.email
+                 AND d.course_code = v.course_code
+                 AND d.starts_at = v.starts_at
+                GROUP BY v.email, v.course_code, v.starts_at
             )
             UPDATE import_rows AS r
-            SET action = CASE WHEN g.variants > 1 THEN 'conflict' ELSE 'skip' END,
+            SET action = 'conflict',
+                reason = 'duplicate_key_in_file'
+            FROM valid AS v
+            JOIN variants AS va
+              ON va.email = v.email
+             AND va.course_code = v.course_code
+             AND va.starts_at = v.starts_at
+            WHERE r.id = v.id
+              AND va.variant_count > 1
+            SQL,
+        )->execute([$batchId]);
+
+        $this->pdo->prepare(<<<'SQL'
+            WITH incoming AS MATERIALIZED (
+                SELECT r.id AS id,
+                       r.email AS email,
+                       r.first_name AS first_name,
+                       r.last_name AS last_name,
+                       r.course_code AS course_code,
+                       r.role AS role,
+                       r.starts_at AS starts_at,
+                       r.ends_at AS ends_at,
+                       r.status AS status,
+                       r.source_updated_at AS source_updated_at,
+                       r.notes AS notes,
+                       e.id AS enrolment_id,
+                       e.first_name AS stored_first_name,
+                       e.last_name AS stored_last_name,
+                       e.role AS stored_role,
+                       e.ends_at AS stored_ends_at,
+                       e.status AS stored_status,
+                       e.source_updated_at AS stored_source_updated_at,
+                       e.notes AS stored_notes
+                FROM import_rows AS r
+                LEFT JOIN enrolments AS e
+                  ON e.email = r.email
+                 AND e.course_code = r.course_code
+                 AND e.starts_at = r.starts_at
+                WHERE r.batch_id = ? AND r.action IS NULL AND r.validation_errors IS NULL
+            )
+            UPDATE import_rows AS r
+            SET action = CASE
+                    WHEN i.enrolment_id IS NULL THEN 'create'
+                    WHEN i.source_updated_at > i.stored_source_updated_at THEN 'update'
+                    WHEN i.source_updated_at = i.stored_source_updated_at
+                         AND i.first_name IS NOT DISTINCT FROM i.stored_first_name
+                         AND i.last_name IS NOT DISTINCT FROM i.stored_last_name
+                         AND i.role IS NOT DISTINCT FROM i.stored_role
+                         AND i.ends_at IS NOT DISTINCT FROM i.stored_ends_at
+                         AND i.status IS NOT DISTINCT FROM i.stored_status
+                         AND i.source_updated_at IS NOT DISTINCT FROM i.stored_source_updated_at
+                         AND i.notes IS NOT DISTINCT FROM i.stored_notes
+                         THEN 'unchanged'
+                    WHEN i.source_updated_at = i.stored_source_updated_at THEN 'conflict'
+                    ELSE 'skip'
+                END,
                 reason = CASE
-                    WHEN g.variants > 1 THEN 'duplicate_key_in_file'
-                    ELSE 'duplicate_in_file'
+                    WHEN i.enrolment_id IS NULL THEN 'new'
+                    WHEN i.source_updated_at > i.stored_source_updated_at
+                         AND i.first_name IS NOT DISTINCT FROM i.stored_first_name
+                         AND i.last_name IS NOT DISTINCT FROM i.stored_last_name
+                         AND i.role IS NOT DISTINCT FROM i.stored_role
+                         AND i.ends_at IS NOT DISTINCT FROM i.stored_ends_at
+                         AND i.status IS NOT DISTINCT FROM i.stored_status
+                         AND i.notes IS NOT DISTINCT FROM i.stored_notes
+                         THEN 'source_newer_only'
+                    WHEN i.source_updated_at > i.stored_source_updated_at THEN 'source_newer'
+                    WHEN i.source_updated_at = i.stored_source_updated_at
+                         AND i.first_name IS NOT DISTINCT FROM i.stored_first_name
+                         AND i.last_name IS NOT DISTINCT FROM i.stored_last_name
+                         AND i.role IS NOT DISTINCT FROM i.stored_role
+                         AND i.ends_at IS NOT DISTINCT FROM i.stored_ends_at
+                         AND i.status IS NOT DISTINCT FROM i.stored_status
+                         AND i.source_updated_at IS NOT DISTINCT FROM i.stored_source_updated_at
+                         AND i.notes IS NOT DISTINCT FROM i.stored_notes
+                         THEN 'same_data'
+                    WHEN i.source_updated_at = i.stored_source_updated_at THEN 'same_source_timestamp'
+                    ELSE 'stale_source'
+                END,
+                enrolment_id = i.enrolment_id,
+                before = CASE WHEN i.enrolment_id IS NULL THEN NULL ELSE jsonb_build_object(
+                    'email', i.email,
+                    'first_name', i.stored_first_name,
+                    'last_name', i.stored_last_name,
+                    'course_code', i.course_code,
+                    'role', i.stored_role,
+                    'starts_at', to_char(i.starts_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                    'ends_at', to_char(i.stored_ends_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                    'status', i.stored_status,
+                    'source_updated_at', to_char(i.stored_source_updated_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                    'notes', i.stored_notes
+                ) END,
+                changed_fields = CASE
+                    WHEN i.enrolment_id IS NULL THEN '[]'::jsonb
+                    ELSE to_jsonb(array_remove(ARRAY[
+                        CASE WHEN i.first_name IS DISTINCT FROM i.stored_first_name
+                             THEN 'first_name' END,
+                        CASE WHEN i.last_name IS DISTINCT FROM i.stored_last_name
+                             THEN 'last_name' END,
+                        CASE WHEN i.role IS DISTINCT FROM i.stored_role THEN 'role' END,
+                        CASE WHEN i.ends_at IS DISTINCT FROM i.stored_ends_at THEN 'ends_at' END,
+                        CASE WHEN i.status IS DISTINCT FROM i.stored_status THEN 'status' END,
+                        CASE WHEN i.source_updated_at IS DISTINCT FROM i.stored_source_updated_at
+                             THEN 'source_updated_at' END,
+                        CASE WHEN i.notes IS DISTINCT FROM i.stored_notes THEN 'notes' END
+                    ]::text[], NULL))
                 END
-            FROM grouped AS g
-            WHERE r.batch_id = ?
-              AND r.validation_errors IS NULL
-              AND r.email = g.email
-              AND r.course_code = g.course_code
-              AND r.starts_at = g.starts_at
-              AND g.total > 1
-              AND (g.variants > 1 OR r.row_number <> g.first_row)
+            FROM incoming AS i
+            WHERE r.batch_id = ? AND r.id = i.id
             SQL,
         )->execute([$batchId, $batchId]);
-
-        $this->pdo->prepare(
-            "WITH stored AS (
-                 SELECT e.*,
-                        jsonb_build_array(
-                            e.first_name, e.last_name, e.role, e.ends_at, e.status,
-                            e.source_updated_at, e.notes
-                        ) AS payload,
-                        jsonb_build_array(
-                            e.first_name, e.last_name, e.role, e.ends_at, e.status, e.notes
-                        ) AS payload_without_source
-                 FROM enrolments e
-             ),
-             incoming AS (
-                 SELECT r.*,
-                        jsonb_build_array(
-                            r.first_name, r.last_name, r.role, r.ends_at, r.status,
-                            r.source_updated_at, r.notes
-                        ) AS payload,
-                        jsonb_build_array(
-                            r.first_name, r.last_name, r.role, r.ends_at, r.status, r.notes
-                        ) AS payload_without_source
-                 FROM import_rows r
-                 WHERE r.batch_id = ? AND r.action IS NULL
-             )
-             UPDATE import_rows AS r
-             SET action = CASE
-                     WHEN e.id IS NULL THEN 'create'
-                     WHEN i.source_updated_at > e.source_updated_at
-                          AND i.payload_without_source = e.payload_without_source THEN 'update'
-                     WHEN i.source_updated_at > e.source_updated_at THEN 'update'
-                     WHEN i.source_updated_at = e.source_updated_at
-                          AND i.payload = e.payload THEN 'unchanged'
-                     WHEN i.source_updated_at = e.source_updated_at THEN 'conflict'
-                     ELSE 'skip'
-                 END,
-                 reason = CASE
-                     WHEN e.id IS NULL THEN 'new'
-                     WHEN i.source_updated_at > e.source_updated_at
-                          AND i.payload_without_source = e.payload_without_source
-                          THEN 'source_newer_only'
-                     WHEN i.source_updated_at > e.source_updated_at THEN 'source_newer'
-                     WHEN i.source_updated_at = e.source_updated_at
-                          AND i.payload = e.payload THEN 'same_data'
-                     WHEN i.source_updated_at = e.source_updated_at THEN 'same_source_timestamp'
-                     ELSE 'stale_source'
-                 END,
-                 enrolment_id = e.id,
-                 before = CASE WHEN e.id IS NULL THEN NULL ELSE jsonb_build_object(
-                     'email', e.email,
-                     'first_name', e.first_name,
-                     'last_name', e.last_name,
-                     'course_code', e.course_code,
-                     'role', e.role,
-                     'starts_at', to_char(e.starts_at, 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
-                     'ends_at', to_char(e.ends_at, 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
-                     'status', e.status,
-                     'source_updated_at', to_char(e.source_updated_at, 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'),
-                     'notes', e.notes
-                 ) END,
-                 changed_fields = CASE
-                     WHEN e.id IS NULL OR i.payload = e.payload THEN '[]'::jsonb
-                     ELSE to_jsonb(array_remove(ARRAY[
-                         CASE WHEN i.first_name IS DISTINCT FROM e.first_name THEN 'first_name' END,
-                         CASE WHEN i.last_name IS DISTINCT FROM e.last_name THEN 'last_name' END,
-                         CASE WHEN i.role IS DISTINCT FROM e.role THEN 'role' END,
-                         CASE WHEN i.ends_at IS DISTINCT FROM e.ends_at THEN 'ends_at' END,
-                         CASE WHEN i.status IS DISTINCT FROM e.status THEN 'status' END,
-                         CASE WHEN i.source_updated_at IS DISTINCT FROM e.source_updated_at
-                              THEN 'source_updated_at' END,
-                         CASE WHEN i.notes IS DISTINCT FROM e.notes THEN 'notes' END
-                     ]::text[], NULL))
-                 END
-             FROM incoming AS i
-             LEFT JOIN stored AS e
-                 ON e.email = i.email
-                AND e.course_code = i.course_code
-                AND e.starts_at = i.starts_at
-             WHERE r.id = i.id",
-        )->execute([$batchId]);
 
         $valid = $this->pdo->prepare(
             'SELECT count(*) FROM import_rows
